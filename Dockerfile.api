@@ -1,0 +1,20 @@
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS base
+WORKDIR /app
+EXPOSE 8080
+
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+WORKDIR /src
+COPY ["ITVarlikTakip.WebAPI/ITVarlikTakip.WebAPI.csproj", "ITVarlikTakip.WebAPI/"]
+COPY ["ITVarlikTakip.Application/ITVarlikTakip.Application.csproj", "ITVarlikTakip.Application/"]
+COPY ["ITVarlikTakip.Infrastructure/ITVarlikTakip.Infrastructure.csproj", "ITVarlikTakip.Infrastructure/"]
+COPY ["ITVarlikTakip.Domain/ITVarlikTakip.Domain.csproj", "ITVarlikTakip.Domain/"]
+RUN dotnet restore "ITVarlikTakip.WebAPI/ITVarlikTakip.WebAPI.csproj"
+COPY . .
+WORKDIR "/src/ITVarlikTakip.WebAPI"
+RUN dotnet build "ITVarlikTakip.WebAPI.csproj" -c Release -o /app/build
+RUN dotnet publish "ITVarlikTakip.WebAPI.csproj" -c Release -o /app/publish /p:UseAppHost=false
+
+FROM base AS final
+WORKDIR /app
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "ITVarlikTakip.WebAPI.dll"]

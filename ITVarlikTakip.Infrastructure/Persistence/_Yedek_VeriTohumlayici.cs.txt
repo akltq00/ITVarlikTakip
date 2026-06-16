@@ -1,0 +1,104 @@
+using ITVarlikTakip.Domain.Entities;
+using ITVarlikTakip.Domain.Enums;
+using ITVarlikTakip.Infrastructure.Identity;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace ITVarlikTakip.Infrastructure.Persistence;
+
+public static class VeriTohumlayici
+{
+    public static async Task TohumlaAsync(IServiceProvider services, CancellationToken ct = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<UygulamaKullanici>>();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("VeriTohumlayici");
+
+        await context.Database.MigrateAsync(ct);
+
+        const string adminRol = "Yonetici";
+        if (!await roleManager.RoleExistsAsync(adminRol))
+        {
+            await roleManager.CreateAsync(new IdentityRole<Guid>
+            {
+                Id = Guid.NewGuid(),
+                Name = adminRol,
+                NormalizedName = adminRol.ToUpperInvariant()
+            });
+        }
+
+        const string eposta = "yonetici@itvarlik.local";
+        if (await userManager.FindByEmailAsync(eposta) is null)
+        {
+            var kullanici = new UygulamaKullanici
+            {
+                Id = Guid.NewGuid(),
+                UserName = eposta,
+                Email = eposta,
+                NormalizedEmail = eposta.ToUpperInvariant(),
+                NormalizedUserName = eposta.ToUpperInvariant(),
+                TamAd = "Sistem Yöneticisi",
+                EmailConfirmed = true
+            };
+            await userManager.CreateAsync(kullanici, "Yonetici123!");
+            await userManager.AddToRoleAsync(kullanici, adminRol);
+            logger.LogInformation("Varsayılan yönetici oluşturuldu: {Eposta}", eposta);
+        }
+
+        if (await context.Kategoriler.AnyAsync(ct))
+            return;
+
+        var kLaptop = new Kategori { Ad = "Dizüstü Bilgisayar", Tip = KategoriTipi.Varlik };
+        var kMasaustu = new Kategori { Ad = "Masaüstü Bilgisayar", Tip = KategoriTipi.Varlik };
+        var kMonitor = new Kategori { Ad = "Monitör", Tip = KategoriTipi.Varlik };
+        var kYazici = new Kategori { Ad = "Yazıcı", Tip = KategoriTipi.Varlik };
+        var kAg = new Kategori { Ad = "Ağ Donanımı", Tip = KategoriTipi.Varlik };
+        context.Kategoriler.AddRange(kLaptop, kMasaustu, kMonitor, kYazici, kAg);
+
+        var dKullanim = new Durum { Ad = "Kullanımda", Tip = DurumTipi.Kullanımda, Renk = "#22c55e" };
+        var dBekleme = new Durum { Ad = "Beklemede", Tip = DurumTipi.Beklemede, Renk = "#eab308" };
+        var dAriza = new Durum { Ad = "Arızalı", Tip = DurumTipi.Arızalı, Renk = "#ef4444" };
+        var dTamir = new Durum { Ad = "Tamirde", Tip = DurumTipi.Tamirde, Renk = "#f97316" };
+        var dArsiv = new Durum { Ad = "Arşivlendi", Tip = DurumTipi.Arşivlendi, Renk = "#64748b" };
+        context.Durumlar.AddRange(dKullanim, dBekleme, dAriza, dTamir, dArsiv);
+
+        var ted = new Tedarikci { Ad = "Örnek Bilişim A.Ş.", YetkiliKisi = "Ali Veli", Eposta = "satis@ornekbilisim.local", Telefon = "+90 212 000 00 00" };
+        context.Tedarikciler.Add(ted);
+
+        var lokMerkez = new Lokasyon { Ad = "Merkez Ofis", Sehir = "İstanbul", Ulke = "Türkiye", Adres = "Maslak" };
+        var lokSube = new Lokasyon { Ad = "Ankara Şubesi", Sehir = "Ankara", Ulke = "Türkiye", UstLokasyon = lokMerkez };
+        context.Lokasyonlar.AddRange(lokMerkez, lokSube);
+
+        var depBilgi = new Departman { Ad = "Bilgi İşlem", Kod = "BI" };
+        var depMuh = new Departman { Ad = "Muhasebe", Kod = "MUH" };
+        context.Departmanlar.AddRange(depBilgi, depMuh);
+
+        await context.SaveChangesAsync(ct);
+
+        var v1 = new Varlik
+        {
+            Ad = "Yönetici Dizüstü",
+            EnvanterNo = "INV-0001",
+            Model = "ThinkPad X1",
+            Uretici = "Lenovo",
+            Kategori = kLaptop,
+            Durum = dKullanim,
+            Lokasyon = lokMerkez,
+            Departman = depBilgi,
+            Tedarikci = ted,
+            SatinAlmaTarihi = DateTime.UtcNow.AddMonths(-6),
+            GarantiBitis = DateTime.UtcNow.AddMonths(18),
+            SeriNumarasi = "SN-DEMO-001"
+        };
+        context.Varliklar.Add(v1);
+        context.VarlikNotlar.Add(new VarlikNot { Varlik = v1, Baslik = "Kurulum", Icerik = "Windows 11 kuruldu.", Onemli = false });
+        context.AgKayitlari.Add(new AgKaydi { Varlik = v1, IpAdresi = "192.168.1.10", Hostname = "yonetici-pc" });
+        context.Lisanslar.Add(new Lisans { Ad = "Microsoft 365 E3", KoltukSayisi = 1, Baslangic = DateTime.UtcNow.AddYears(-1), Bitis = DateTime.UtcNow.AddYears(1), Uretici = "Microsoft", Varlik = v1 });
+
+        await context.SaveChangesAsync(ct);
+    }
+}
